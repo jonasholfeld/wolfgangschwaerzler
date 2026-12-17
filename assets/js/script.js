@@ -1,21 +1,4 @@
 document.addEventListener('DOMContentLoaded', () => {
-    // On input change of index-search, filter all .index-card elements by their data-title attribute
-    const indexSearch = document.querySelector('#index-search');
-
-    if (indexSearch) {
-        indexSearch.addEventListener('input', (event) => {
-            const searchTerm = event.currentTarget.value.toLowerCase();
-            const indexCards = document.querySelectorAll('.index-card');
-
-            indexCards.forEach((card) => {
-                const title = card.dataset.title || '';
-                const matches = title.toLowerCase().includes(searchTerm);
-
-                card.hidden = matches === false;
-            });
-        });
-    }
-
     const imprintBlock = document.querySelector('.panel__block--imprint');
     const imprintHeading = imprintBlock?.querySelector('.panel__subheading');
     const imprintText = imprintBlock?.querySelector('.panel__text');
@@ -139,6 +122,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const nextView = validViews.includes(view) ? view : 'home';
         shell.dataset.view = nextView;
         syncNavigation(nextView);
+        shell.dispatchEvent(new CustomEvent('viewchange'));
 
         if (options.updateHistory === true) {
             window.history.pushState({ view: nextView }, '', pathFromView(nextView));
@@ -165,7 +149,8 @@ document.addEventListener('DOMContentLoaded', () => {
     let navScrollState = null;
 
     const applyNavVisibility = () => {
-        if (!navScrollState || !homePanel) {
+        // The index view controls the navigation together with its filters
+        if (!navScrollState || !homePanel || shell.dataset.view === 'index') {
             return;
         }
 
@@ -200,6 +185,10 @@ document.addEventListener('DOMContentLoaded', () => {
             return -1;
         }
 
+        if (isSlideshowAtEnd(slideshow)) {
+            return items.length - 1;
+        }
+
         const alignmentLeft = slideshowAlignmentLeft(slideshow);
         let activeIndex = 0;
         let smallestDistance = Number.POSITIVE_INFINITY;
@@ -216,21 +205,44 @@ document.addEventListener('DOMContentLoaded', () => {
         return activeIndex;
     };
 
-    const scrollSlideshowToIndex = (slideshow, index, behavior = 'smooth') => {
-        const items = slideshowItems(slideshow);
-        const targetItem = items[index];
+    const maxSlideshowScroll = (slideshow) => Math.max(0, slideshow.scrollWidth - slideshow.clientWidth);
 
-        if (!targetItem) {
-            return;
+    const isSlideshowAtEnd = (slideshow) => {
+        const max = maxSlideshowScroll(slideshow);
+
+        return max > 0 && slideshow.scrollLeft >= max - 2;
+    };
+
+    // Scroll positions to step through: every image aligned left, and finally
+    // the end of the slideshow, where the last image sticks to the right edge.
+    const slideshowStops = (slideshow) => {
+        const max = maxSlideshowScroll(slideshow);
+        const alignmentLeft = slideshowAlignmentLeft(slideshow);
+        const stops = slideshowItems(slideshow).map((item) => (
+            Math.min(max, slideshow.scrollLeft + item.getBoundingClientRect().left - alignmentLeft)
+        ));
+
+        return [...stops, max];
+    };
+
+    // Targets of running smooth scrolls, so that quick clicks are not swallowed
+    const pendingScrolls = new WeakMap();
+
+    const stepSlideshow = (slideshow, direction) => {
+        const position = pendingScrolls.get(slideshow) ?? slideshow.scrollLeft;
+        const stops = slideshowStops(slideshow);
+        const target = direction > 0
+            ? stops.find((stop) => stop > position + 2)
+            : stops.reverse().find((stop) => stop < position - 2);
+
+        if (target === undefined) {
+            return false;
         }
 
-        const alignmentLeft = slideshowAlignmentLeft(slideshow);
-        const targetLeft = slideshow.scrollLeft + (targetItem.getBoundingClientRect().left - alignmentLeft);
+        pendingScrolls.set(slideshow, target);
+        slideshow.scrollTo({ left: target, behavior: 'smooth' });
 
-        slideshow.scrollTo({
-            left: targetLeft,
-            behavior,
-        });
+        return true;
     };
 
     const projectCards = Array.from(document.querySelectorAll('.project-card'));
@@ -310,34 +322,52 @@ document.addEventListener('DOMContentLoaded', () => {
 
         updateCounter();
 
-        slideshow.addEventListener('scroll', updateCounter, { passive: true });
-        window.addEventListener('resize', updateCounter);
+        let isAtEnd = false;
+        let scrollEndTimer = null;
+
+        slideshow.addEventListener('scroll', () => {
+            isAtEnd = isSlideshowAtEnd(slideshow);
+            updateCounter();
+
+            window.clearTimeout(scrollEndTimer);
+            scrollEndTimer = window.setTimeout(() => pendingScrolls.delete(slideshow), 150);
+        }, { passive: true });
+
+        window.addEventListener('resize', () => {
+            if (isAtEnd) {
+                slideshow.scrollLeft = maxSlideshowScroll(slideshow);
+            }
+
+            updateCounter();
+        });
 
         controls.forEach((control) => {
             control.addEventListener('click', () => {
                 const direction = Number.parseInt(control.dataset.slideshowDirection || '0', 10);
-                const currentIndex = activeSlideshowIndex(slideshow);
-                const items = slideshowItems(slideshow);
 
-                if (currentIndex === -1 || direction === 0 || items.length === 0) {
+                if (direction === 0) {
                     return;
                 }
 
-                const nextIndex = Math.max(0, Math.min(items.length - 1, currentIndex + direction));
+                // Click on the visible strip of the next project: go there first
+                const card = frame.closest('.project-card');
+                const currentCard = visibleProjectCard();
 
-                if (nextIndex === currentIndex) {
-                    if (direction > 0) {
+                if (card !== currentCard) {
+                    if (projectCards.indexOf(card) > projectCards.indexOf(currentCard)) {
                         forceHideNavigation();
                     }
-                    goToAdjacentProject(frame, direction);
+                    card.scrollIntoView({ behavior: 'smooth', block: 'start' });
                     return;
                 }
 
                 if (direction > 0) {
                     forceHideNavigation();
                 }
-                scrollSlideshowToIndex(slideshow, nextIndex);
-                window.setTimeout(updateCounter, 300);
+
+                if (!stepSlideshow(slideshow, direction)) {
+                    goToAdjacentProject(frame, direction);
+                }
             });
         });
     });
@@ -378,27 +408,14 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         const direction = event.key === 'ArrowRight' ? 1 : -1;
-        const currentIndex = activeSlideshowIndex(currentSlideshow);
-        const items = slideshowItems(currentSlideshow);
-
-        if (currentIndex === -1 || items.length === 0) {
-            return;
-        }
-
-        const nextIndex = Math.max(0, Math.min(items.length - 1, currentIndex + direction));
-
-        if (nextIndex === currentIndex) {
-            if (direction > 0) {
-                forceHideNavigation();
-            }
-            goToAdjacentProject(currentFrame, direction);
-            return;
-        }
 
         if (direction > 0) {
             forceHideNavigation();
         }
-        scrollSlideshowToIndex(currentSlideshow, nextIndex);
+
+        if (!stepSlideshow(currentSlideshow, direction)) {
+            goToAdjacentProject(currentFrame, direction);
+        }
     });
 
     if (homePanel) {
@@ -447,6 +464,11 @@ document.addEventListener('DOMContentLoaded', () => {
             applyNavVisibility();
         }, { passive: true });
 
+        shell.addEventListener('viewchange', () => {
+            navScrollState.isScrollingDown = false;
+            applyNavVisibility();
+        });
+
         applyNavVisibility();
     }
 
@@ -468,31 +490,58 @@ document.addEventListener('DOMContentLoaded', () => {
             const shouldHide = isScrollingDown && !nearTop && !isPointerNearTop;
 
             indexFilter.classList.toggle('is-hidden', shouldHide);
+
+            if (shell.dataset.view === 'index') {
+                shell.classList.toggle('nav-is-hidden', shouldHide);
+            }
         };
 
-        const applyIndexFilter = (category) => {
+        const searchInput = indexFilter.querySelector('[data-index-search]');
+        const normalize = (value) => value.toLowerCase().replace(/\s+/g, ' ').trim();
+        const categoryNames = new Map(filterButtons.map((button) => [button.dataset.categoryFilter, button.textContent]));
+
+        const searchableItems = indexItems.map((element) => {
+            const categories = (element.dataset.categories || '')
+                .split('|')
+                .map((value) => value.trim())
+                .filter((value) => value.length > 0);
+            const names = categories.map((category) => categoryNames.get(category) || '');
+
+            return {
+                element,
+                categories,
+                text: normalize([element.textContent, ...names].join(' ')),
+            };
+        });
+
+        let activeCategory = 'all';
+
+        // Category and search term apply together
+        const applyIndexFilter = () => {
+            const terms = normalize(searchInput?.value || '').split(' ');
+
             filterButtons.forEach((button) => {
-                button.classList.toggle('is-active', button.dataset.categoryFilter === category);
+                button.classList.toggle('is-active', button.dataset.categoryFilter === activeCategory);
             });
 
-            indexItems.forEach((item) => {
-                const itemCategories = (item.dataset.categories || '')
-                    .split('|')
-                    .map((value) => value.trim())
-                    .filter((value) => value.length > 0);
-                const matches = category === 'all' || itemCategories.includes(category);
+            searchableItems.forEach(({ element, categories, text }) => {
+                const matchesCategory = activeCategory === 'all' || categories.includes(activeCategory);
+                const matchesSearch = terms.every((term) => text.includes(term));
 
-                item.hidden = matches === false;
+                element.hidden = !(matchesCategory && matchesSearch);
             });
         };
 
         filterButtons.forEach((button) => {
             button.addEventListener('click', () => {
-                applyIndexFilter(button.dataset.categoryFilter || 'all');
+                activeCategory = button.dataset.categoryFilter || 'all';
+                applyIndexFilter();
             });
         });
 
-        applyIndexFilter('all');
+        searchInput?.addEventListener('input', applyIndexFilter);
+
+        applyIndexFilter();
 
         const updateFilterVisibility = () => {
             const currentScrollY = scrollContainer ? scrollContainer.scrollTop : window.scrollY;
@@ -527,6 +576,11 @@ document.addEventListener('DOMContentLoaded', () => {
             const currentScrollY = scrollContainer ? scrollContainer.scrollTop : window.scrollY;
             applyFilterVisibility(currentScrollY);
         }, { passive: true });
+
+        shell.addEventListener('viewchange', () => {
+            isScrollingDown = false;
+            applyFilterVisibility(scrollContainer ? scrollContainer.scrollTop : window.scrollY);
+        });
     }
 
     window.addEventListener('popstate', (event) => {

@@ -46,6 +46,8 @@ $t = function (string $key, string $default) use ($translations, $lang): string 
 $aboutLabel = $aboutPage?->title()->value() ?? $t('about', 'About');
 $indexLabel = $t('index', 'Index');
 $closeLabel = $t('close', 'Close');
+$allLabel = $t('all', $lang === 'de' ? 'Alles' : 'All');
+$searchLabel = $t('search...', $lang === 'de' ? 'Suchen ...' : 'Search...');
 ?>
 <?= snippet('header') ?>
 <main
@@ -56,7 +58,7 @@ $closeLabel = $t('close', 'Close');
     data-index-url="<?= esc($viewPath('index', $language)) ?>"
 >
     <nav class="site-nav" aria-label="Main navigation">
-        <div class="site-nav__side">
+        <div class="site-nav__side site-nav__side--right">
             <a
                 class="site-nav__link internal-link black-text-box"
                 href="<?= $viewPath($initialView === 'about' ? 'home' : 'about', $language) ?>"
@@ -66,8 +68,6 @@ $closeLabel = $t('close', 'Close');
                 data-about-view="about"
                 data-close-view="home"
             ><?= $initialView === 'about' ? $closeLabel : $aboutLabel ?></a>
-        </div>
-        <div class="site-nav__side site-nav__side--right">
             <a
                 class="site-nav__link internal-link black-text-box"
                 href="<?= $viewPath($initialView === 'index' ? 'home' : 'index', $language) ?>"
@@ -103,7 +103,11 @@ $closeLabel = $t('close', 'Close');
     <div class="site-panels" data-panels>
         <?= snippet('about', ['aboutPage' => $aboutPage]) ?>
         <?= snippet('slideshow', ['page' => $page, 'projectsPage' => $projectsPage]) ?>
-        <?= snippet('index', ['projectsPage' => $projectsPage]) ?>
+        <?= snippet('index', [
+            'projectsPage' => $projectsPage,
+            'allLabel' => $allLabel,
+            'searchLabel' => $searchLabel,
+        ]) ?>
     </div>
 </main>
 <?= snippet('footer') ?>

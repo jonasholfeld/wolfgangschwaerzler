@@ -3,7 +3,6 @@
         <h1 id="home-heading" class="sr-only"><?= $page->title()->escape() ?></h1>
         <?php foreach ($projectsPage->children()->template('project')->listed()->filter(fn ($child) => $child->slideshowimages()->toFiles()->count() > 0) ?? [] as $project): ?>
         <article class="project-card" id="<?= esc($project->slug()) ?>">
-            <div class="navi-spacer"></div>
             <div class="project-card__slideshow-frame">
                 <div class="project-card__slideshow" data-slideshow>
                     <?php foreach ($project->slideshowimages()->toFiles() as $mediaFile): ?>
@@ -52,16 +51,16 @@
             </div>
             <div class="project-card__meta">
                 <?php $slideshowCount = $project->slideshowimages()->toFiles()->count(); ?>
-                <div class="project-card__meta-box black-text-box">
+                <div class="project-card__meta-box project-card__meta-box--title black-text-box">
                     <h2 class="project-card__title"><?= $project->title()->escape() ?></h2>
                 </div>
-                <div class="project-card__meta-box black-text-box">
+                <div class="project-card__meta-box project-card__meta-box--info black-text-box">
                     <div class="project-card__text"><?= $project->infotext()->kt() ?></div>
                 </div>
-                <div class="project-card__meta-box black-text-box">
+                <div class="project-card__meta-box project-card__meta-box--info black-text-box">
                     <div class="project-card__text"><?= $project->media()->kt() ?></div>
                 </div>
-                <div class="project-card__meta-box black-text-box">
+                <div class="project-card__meta-box project-card__meta-box--counter black-text-box">
                     <div class="project-card__text" data-slideshow-counter><?= $slideshowCount > 0 ? '1/' . $slideshowCount : '0/0' ?></div>
                 </div>
             </div>
